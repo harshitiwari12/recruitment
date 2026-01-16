@@ -1,0 +1,124 @@
+services:
+  # 1. PostgreSQL database (No changes needed)
+  db:
+    image: postgres:16-alpine
+    container_name: recruitment_postgres_db
+    restart: always
+    networks:
+      - temporal-network
+    env_file: .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data/
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # 2. Temporal Server (No changes needed)
+  temporal:
+    image: temporalio/auto-setup:latest
+    container_name: temporal_server
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "7233:7233"
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD}
+      POSTGRES_SEEDS: db
+      POSTGRES_DB: ${POSTGRES_DB}
+      TEMPORAL_SERVER_URL: temporal:7233
+      TEMPORAL_ADDRESS: temporal:7233
+    networks:
+      - temporal-network
+
+    healthcheck:
+      test: ["CMD","temporal", "operator", "cluster", "health"]
+      #temporal operator cluster health
+      interval: 5s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
+  
+  # 3. Temporal UI (No changes needed, but added healthcheck for consistency)
+  temporal-ui:
+    image: temporalio/ui:latest
+    container_name: temporal-ui
+    restart: always
+    depends_on:
+      temporal:
+        condition: service_healthy
+    ports:
+      - "8233:8080" # Standard Temporal UI port is 8233, mapped to 8080 in container
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000
+    networks:
+      - temporal-network
+
+  # 4. NEW: API Service (Your FastAPI/Socket.IO Server)
+  api:
+    build:
+      context: .
+      dockerfile: dockerfile
+    image: recruitment-app:latest # Give the built image a name
+    container_name: recruitment_api
+    # restart: always
+    ports:
+      - "7777:7777" # Expose the API port
+    networks:
+      - temporal-network
+    env_file: .env
+    environment:
+      # This ensures the API can find the Temporal server inside the docker network
+      - TEMPORAL_SERVER_URL=temporal:7233 
+    depends_on:
+      temporal:
+        condition: service_healthy
+      db: 
+        condition: service_healthy
+    volumes:
+      - resume_storage:/app/documents
+    # This service will use the default CMD from the Dockerfile to run Uvicorn
+
+  # 5. Worker Service (Uses Dockerfile from the ./worker directory)
+  worker:
+    build:
+      context: .
+      dockerfile: dockerfile # Use the SAME Dockerfile
+    
+    env_file:
+      - .env
+    # HERE is the key change: we override the command
+    command: ["python", "worker/worker.py"]
+    
+    image: recruitment-worker:latest
+    container_name: recruitment_worker
+    # restart: always
+    networks:
+      - temporal-network
+    environment:
+      - TEMPORAL_SERVER_URL=temporal:7233
+    depends_on:
+      temporal:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+
+    volumes:
+      - resume_storage:/app/documents
+
+volumes:
+  postgres_data:
+  resume_storage:
+
+networks:
+  temporal-network:
+    driver: bridge
+    name: temporal-network

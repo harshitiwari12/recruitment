@@ -1,0 +1,33 @@
+# Step 1: Use an official Python runtime as a parent image.
+# Using the '-slim' variant to keep the image size smaller.
+FROM python:3.11-slim
+
+# Step 2: Set the working directory inside the container.
+WORKDIR /app
+
+# Step 3: Set environment variables.
+# This prevents Python from buffering output, making logs appear in real-time.
+ENV PYTHONUNBUFFERED=1
+
+# Step 4: Copy the requirements file first.
+# This leverages Docker's layer caching. The next step will only run
+# if requirements.txt changes, speeding up builds significantly.
+COPY requirements.txt .
+
+# Step 5: Install the dependencies.
+# --no-cache-dir keeps the image size smaller.
+RUN pip install --no-cache-dir --upgrade pip -r requirements.txt
+
+# Step 6: Copy the rest of your application code into the container.
+COPY . .
+
+# Step 7: Expose the port your app will run on.
+# This must match the port in your uvicorn command.
+EXPOSE 7777
+
+# Step 8: Define the command to run your application.
+# This is the command that will be executed when the container starts.
+# - We use "server:socket_app" because your file is named server.py.
+# - We host on 0.0.0.0 to make it accessible from outside the container.
+# - --workers 4 is a good starting point for production performance.
+CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "7777", "--workers", "4"]

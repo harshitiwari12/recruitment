@@ -1,0 +1,31 @@
+# Python dependencies and environments
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv
+venv
+env
+.mypy_cache/
+.pytest_cache/
+.tox/
+
+# Local/Development files
+.DS_Store
+.git
+.gitignore
+.editorconfig
+*.log
+*.sqlite
+*.db
+/node_modules
+/data/ # Exclude any local data directories
+
+# **IMPORTANT: Security and Configuration**
+# This prevents accidentally including local secrets or configuration in the image.
+# Your code uses `load_dotenv()`, but it's best practice to pass environment variables 
+# during `docker run` or use a secret manager, NOT copy the file into the image.
+.env
+
+# Assuming your resumes are stored locally outside the source code
+/resumes/*
